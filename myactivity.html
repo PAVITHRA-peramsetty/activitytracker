@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>My Activity · ActivityTracker</title>
+<style>
+  :root{/* ElevateRecruit theme */--bg:#f1f3f7;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#d7dbe4;--brand:#062a63;--accent:#5336e2;--good:#1a7f4b;--chipbg:#f3f0fe;}
+  *{box-sizing:border-box;} body{margin:0;background:var(--bg);color:var(--ink);font-family:'Inter','Manrope',system-ui,-apple-system,"Segoe UI",Arial,sans-serif;}
+  .bar{background:var(--brand);color:#fff;padding:14px 26px;display:flex;align-items:center;gap:12px;}
+  .bar .b{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#7c5cff,#5336e2);}
+  .bar h1{font-size:18px;margin:0;font-weight:800;}
+  .bar .who{margin-left:auto;font-size:13px;color:#cdd8ee;display:flex;align-items:center;gap:8px;}
+  .wrap{max-width:1000px;margin:0 auto;padding:22px 26px;}
+  .sub{color:var(--muted);font-size:13px;}
+  .priv{background:#eaf6ef;border:1px solid #bfe3cd;color:#1a7f4b;border-radius:10px;padding:9px 13px;font-size:13px;margin-bottom:14px;}
+  .controls{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap;}
+  select,button{font:inherit;padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);cursor:pointer;}
+  .tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;}
+  .tile .k{font-size:12px;color:var(--muted);} .tile .v{font-size:22px;font-weight:800;margin-top:3px;}
+  @media(max-width:1000px){.tiles{grid-template-columns:repeat(3,1fr);}}
+  @media(max-width:620px){.tiles{grid-template-columns:repeat(2,1fr);}}
+  .chartrow{display:flex;gap:26px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:14px;}
+  .legrow{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px;}
+  .legend{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 10px;}
+  .lg{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:13px;cursor:pointer;background:#fff;user-select:none;}
+  .lg .sw{width:10px;height:10px;border-radius:50%;} .lg.off{opacity:.38;}
+  .tl{display:flex;flex-direction:column;gap:8px;}
+  .ev{display:flex;gap:14px;background:#fff;border:1px solid var(--line);border-left-width:5px;border-radius:12px;padding:11px 14px;align-items:center;}
+  .ev .t{width:88px;flex:none;} .ev .t .hm{font-weight:700;} .ev .t .d{font-size:12px;color:var(--muted);}
+  .ev .thumb{width:104px;height:60px;flex:none;border-radius:8px;object-fit:cover;border:1px solid var(--line);background:#f0f2f8;}
+  .ev .body{flex:1;min-width:0;} .ev .ttl{font-weight:700;}
+  .ev .meta{font-size:12px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .tag{font-size:11px;border-radius:20px;padding:1px 9px;color:#fff;font-weight:600;}
+  .ev .sc{font-weight:800;width:44px;text-align:right;flex:none;}
+  .empty{padding:44px;text-align:center;color:var(--muted);background:#fff;border:1px dashed var(--line);border-radius:14px;}
+  a.link{color:#cdd8ee;font-size:12px;}
+</style>
+</head>
+<body>
+  <div class="bar"><span class="b"></span><h1>My Activity</h1>
+    <div class="who">You: <select id="me" style="color:#1f2a44"></select> <a class="link" href="/">manager view →</a></div>
+  </div>
+  <div class="wrap">
+    <div class="priv">🔒 Only you can see this page. Your manager sees team totals, not your screen.</div>
+    <div class="controls">
+      <button id="prev">‹</button><select id="day"></select><button id="next">›</button>
+      <button id="refresh">Refresh</button>
+      <button id="exp">Download my CSV</button>
+      <span class="sub" id="status"></span>
+    </div>
+    <div id="view"></div>
+  </div>
+
+<script>
+var CATS={}, ME="", DAY=null, DAYS=[], FILTER={};
+var CAT_ORDER=["productive","neutral","low","distraction","idle"];
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function fmt(sec){sec=Math.round(sec||0);var h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60);if(h>0)return h+"h "+m+"m";if(m>0)return m+"m";return sec+"s";}
+function catColor(k){return (CATS[k]&&CATS[k][1])||"#8a95ad";}
+function catName(k){return (CATS[k]&&CATS[k][0])||k;}
+function tile(k,v){return '<div class="tile"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>';}
+function fillSel(sel,vals,cur){var sig=vals.join("|")+"@"+(cur||"");if(sel.dataset.sig===sig)return;sel.innerHTML=vals.map(function(v){return '<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>';}).join("");sel.dataset.sig=sig;}
+function donut(by,total){if(!total)return '';var r=52,cx=64,cy=64,C=2*Math.PI*r,off=0,s='';
+  CAT_ORDER.forEach(function(k){var v=by[k]||0;if(v<=0)return;var len=v/total*C;
+    s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="none" stroke="'+catColor(k)+'" stroke-width="22" stroke-dasharray="'+len+' '+(C-len)+'" stroke-dashoffset="'+(-off)+'" transform="rotate(-90 '+cx+' '+cy+')"></circle>';off+=len;});
+  var p=Math.round(100*((by.productive||0)/total));
+  return '<svg width="128" height="128" viewBox="0 0 128 128">'+s+'<circle cx="'+cx+'" cy="'+cy+'" r="40" fill="#fff"></circle><text x="'+cx+'" y="'+(cy-1)+'" text-anchor="middle" font-size="22" font-weight="800" fill="#1f2a44">'+p+'%</text><text x="'+cx+'" y="'+(cy+16)+'" text-anchor="middle" font-size="10" fill="#6b7690">productive</text></svg>';}
+
+function syncDay(){if(DAYS.length)fillSel(document.getElementById("day"),DAYS,DAY);}
+function stepDay(dir){var i=DAYS.indexOf(DAY);if(i>=0&&i+dir>=0&&i+dir<DAYS.length){DAY=DAYS[i+dir];syncDay();load();}}
+
+var LAST=null;
+function load(){
+  var el=document.getElementById("view");
+  fetch("/api/timeline?day="+encodeURIComponent(DAY||"")+"&recruiter="+encodeURIComponent(ME||"")).then(function(r){return r.json();}).then(function(d){
+    LAST=d;document.getElementById("status").textContent="";
+    if(d.days&&d.days.length){DAYS=d.days;if(!DAY||DAYS.indexOf(DAY)<0)DAY=DAYS[0];syncDay();}
+    if(d.people&&d.people.length){fillSel(document.getElementById("me"),d.people,ME||d.people[0]);if(!ME)ME=d.people[0];}
+    render(d);
+  }).catch(function(){document.getElementById("status").textContent="backend not running";el.innerHTML='<div class="empty">Start START_B2_SERVER.bat, then Refresh.</div>';});
+}
+function render(d){
+  var el=document.getElementById("view"),s=d.stats;
+  if(!s){el.innerHTML='<div class="empty">No activity recorded for '+esc(ME)+' on '+esc(DAY)+'.</div>';return;}
+  var tiles='<div class="tiles">'
+    +tile("Total Tracked",fmt(s.tracked_sec))+tile("Productivity",s.productivity+"%")
+    +tile("Focus (top site)",s.focus+"%")+tile("Active Time",fmt(s.active_sec))
+    +tile("Idle",fmt(s.idle_sec))+tile("First Login",s.first)+tile("Last Seen",s.last)
+    +tile("App Switches",s.switches)+tile("Top Site",esc(s.top_site||s.top_app))+tile("Day",esc(DAY))+'</div>';
+  var by=s.by_cat||{},tot=Object.keys(by).reduce(function(a,k){return a+by[k];},0);
+  var leg=CAT_ORDER.filter(function(k){return by[k];}).map(function(k){return '<div class="legrow"><span style="width:11px;height:11px;border-radius:3px;background:'+catColor(k)+'"></span>'+esc(catName(k))+'<span class="sub" style="margin-left:auto">'+fmt(by[k])+'</span></div>';}).join("");
+  var chart='<div class="chartrow"><div>'+donut(by,tot)+'</div><div style="flex:1;min-width:220px;max-width:360px"><div style="font-weight:700;margin-bottom:6px">My time by category</div>'+leg+'</div></div>';
+  if(Object.keys(FILTER).length===0)CAT_ORDER.forEach(function(k){FILTER[k]=true;});
+  var legend='<div class="legend">'+CAT_ORDER.map(function(k){return '<div class="lg'+(FILTER[k]?'':' off')+'" data-c="'+k+'"><span class="sw" style="background:'+catColor(k)+'"></span>'+esc(catName(k))+'</div>';}).join("")+'</div>';
+  var evs=(d.blocks||[]).filter(function(b){return FILTER[b.category];});
+  var tl=evs.length?'<div class="tl">'+evs.map(function(b){var col=catColor(b.category);
+    var th=b.image_file?'<img class="thumb" src="/captures/'+encodeURIComponent(b.image_file)+'">':'<div class="thumb"></div>';
+    return '<div class="ev" style="border-left-color:'+col+'"><div class="t"><div class="hm">'+b.start.slice(11,16)+'</div><div class="d">'+fmt(b.dur_sec)+'</div></div>'+th
+      +'<div class="body"><div class="ttl">'+esc(b.activity)+'</div><div class="meta">'+esc(b.app||"")+' · '+esc(b.site||"")+' &nbsp; <span class="tag" style="background:'+col+'">'+esc(catName(b.category))+'</span></div></div>'
+      +'<div class="sc">'+(b.score!=null?b.score+'/5':'')+'</div></div>';}).join("")+'</div>':'<div class="empty">No events match the filter.</div>';
+  el.innerHTML=tiles+chart+legend+tl;
+  el.querySelectorAll(".lg").forEach(function(x){x.addEventListener("click",function(){FILTER[x.dataset.c]=!FILTER[x.dataset.c];render(d);});});
+}
+function csvCell(s){s=String(s==null?"":s);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
+document.getElementById("exp").addEventListener("click",function(){if(!LAST||!LAST.blocks)return;
+  var rows=[["Day","Start","Duration_min","Category","Score","Activity","Site"]];
+  LAST.blocks.forEach(function(b){rows.push([DAY,b.start,Math.round(b.dur_sec/60),catName(b.category),b.score,b.activity,b.site]);});
+  var txt=rows.map(function(r){return r.map(csvCell).join(",");}).join("\r\n");
+  var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"text/csv"}));a.download="my_activity_"+DAY+".csv";document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},300);
+});
+document.getElementById("refresh").addEventListener("click",load);
+document.getElementById("day").addEventListener("change",function(e){DAY=e.target.value;load();});
+document.getElementById("me").addEventListener("change",function(e){ME=e.target.value;FILTER={};load();});
+document.getElementById("prev").addEventListener("click",function(){stepDay(1);});
+document.getElementById("next").addEventListener("click",function(){stepDay(-1);});
+(function(){var p=new URLSearchParams(location.search);if(p.get("me"))ME=p.get("me");if(p.get("day"))DAY=p.get("day");})();
+fetch("/api/health").then(function(r){return r.json();}).then(function(h){CATS=h.cats||{};}).catch(function(){}).finally(load);
+</script>
+</body>
+</html>

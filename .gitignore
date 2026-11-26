@@ -1,0 +1,13 @@
+# Secrets - NEVER commit these
+.env
+
+# Local data / runtime
+b2.db
+captures/
+server.log
+cud/
+cud2/
+
+# Python
+__pycache__/
+*.pyc
